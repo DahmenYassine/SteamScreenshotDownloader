@@ -1,5 +1,19 @@
-﻿using System;
+﻿using System.Net.Http;
 using System.Text.RegularExpressions;
+
+async Task<string> GetSteamID64(long id)
+{
+    using var client = new HttpClient();
+    string url =
+        $"https://steamdb.com/en/tools/steam-id-finder?query={id}";
+    string html = await client.GetStringAsync(url);
+    Match match = Regex.Match(html,@"<span class=""sid-value""(.*?)>(.*?)</span>");
+    if (match.Success){
+        string steamId64 = match.Groups[2].Value;
+        return steamId64;
+    }
+    return "";
+}
 
 long GetSteamId(string steamId)
 {
@@ -8,7 +22,7 @@ long GetSteamId(string steamId)
     if (match.Success){
         return long.TryParse(match.Groups[1].Value,out long id)? id: 0;
     }
-    if (Regex.IsMatch(steamId, @"^\d{17}$")){
+    if (Regex.IsMatch(steamId,"([a-zA-Z0-9]+)")){
         return long.Parse(steamId);
     }
     return 0;
@@ -37,5 +51,7 @@ if(cleanSteamId==0) {
     goto input;
 }
 Console.WriteLine($"clean Steam ID: {cleanSteamId}");
+string html = await GetSteamID64(cleanSteamId);
 
+Console.WriteLine(html);
 
