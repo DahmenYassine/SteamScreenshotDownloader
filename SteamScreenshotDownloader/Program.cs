@@ -1,45 +1,39 @@
 ﻿using System.Net.Http;
 using System.Text.RegularExpressions;
-async Task DownloadImage(string imageUrl, string filePath)
+async Task DownloadImage(HttpClient client, string imageUrl, string filePath)
 {
     if (!Uri.TryCreate(imageUrl, UriKind.Absolute, out Uri? uri)){
         Console.WriteLine($"Invalid Image URL: {imageUrl}");
         return;
     }
-    using var client = new HttpClient();
     byte[] image = await client.GetByteArrayAsync(uri);
     await File.WriteAllBytesAsync(filePath, image);
 }
 
-async Task<string?> GetImageUrl(ulong imageId)
+async Task<string?> GetImageUrl(HttpClient client, ulong imageId)
 {
-    using var client = new HttpClient();
-    string url = $"https://steamcommunity.com/sharedfiles/filedetails/?id={imageId}";
+    string url =$"https://steamcommunity.com/sharedfiles/filedetails/?id={imageId}";
     string html = await client.GetStringAsync(url);
     Match match = Regex.Match( html, @"https://images\.steamusercontent\.com/[^""'\s]+");
     if (!match.Success) return null;
     string imageUrl = match.Value;
     int queryIndex = imageUrl.IndexOf('?');
-    if (queryIndex >= 0){
-        imageUrl = imageUrl[..queryIndex];
-    }
+    if (queryIndex >= 0) imageUrl = imageUrl[..queryIndex];
     return imageUrl;
 }
-async Task<List<ulong>> GetImageID(string steamId,int isCustom){
-    List<ulong> Files = new List<ulong>();
-    using var client = new HttpClient();
-    string url = isCustom == 0?
-        $"https://steamcommunity.com/profiles/{steamId}/screenshots/?appid=0":
-        $"https://steamcommunity.com/id/{steamId}/screenshots/?appid=0";
+async Task<List<ulong>> GetImageID(HttpClient client, string steamId, int isCustom)
+{
+    List<ulong> files = new();
+    string url = isCustom == 0 ? 
+        $"https://steamcommunity.com/profiles/{steamId}/screenshots/?appid=0" 
+        : $"https://steamcommunity.com/id/{steamId}/screenshots/?appid=0";
     string html = await client.GetStringAsync(url);
     var matches = Regex.Matches(html,@"https:\/\/steamcommunity\.com\/sharedfiles\/filedetails\/\?id=([0-9]+)");
-    foreach ( Match match in matches )
-    {
-        Files.Add( ulong.Parse( match.Groups[1].Value ) );
+    foreach (Match match in matches){
+        if (ulong.TryParse(match.Groups[1].Value, out ulong imageId)) files.Add(imageId);
     }
-    return Files;
+    return files;
 }
-
 long GetSteamId(string steamId)
 {
     Match match = Regex.Match( steamId,@"(?:https?://)?steamcommunity\.com/(?:profiles|id)/([a-zA-Z0-9]+)/?");
@@ -76,18 +70,18 @@ if(cleanSteamId==0) {
 }
 Console.WriteLine($"clean Steam ID: {cleanSteamId}");
 int isCustom;
-if (cleanSteamId.ToString().Length == 17){
-    isCustom = 0;
-}
-else{isCustom = 1;}
-
-foreach (ulong imageId in await GetImageID(cleanSteamId.ToString(), isCustom))
+isCustom=cleanSteamId.ToString().Length == 17? 0:1;
+using var client = new HttpClient();
+client.Timeout = TimeSpan.FromSeconds(15);
+string folder = DateTime.Now.ToString("dd-MM-yyyy");
+foreach (ulong imageId in await GetImageID(client, cleanSteamId.ToString(), isCustom))
 {
     Console.WriteLine($"Image ID: {imageId}");
-    string? imageUrl = await GetImageUrl(imageId);
+    string? imageUrl = await GetImageUrl(client, imageId);
     if (imageUrl != null){
         Console.WriteLine($"Image URL: {imageUrl}");
-        Directory.CreateDirectory(DateTime.Now.ToString("dd-MM-yyyy"));
-        await DownloadImage(imageUrl, Path.Combine(DateTime.Now.ToString("dd-MM-yyyy"), $"screenshot_{imageId}.jpg"));
+        Directory.CreateDirectory(folder);
+        await DownloadImage( client,imageUrl,Path.Combine(folder, $"screenshot_{imageId}.jpg")
+        );
     }
 }
