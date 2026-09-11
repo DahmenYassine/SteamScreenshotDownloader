@@ -2,12 +2,31 @@
 using System.Text.RegularExpressions;
 async Task DownloadImage(HttpClient client, string imageUrl, string filePath)
 {
+    if (File.Exists(filePath)){
+        Console.WriteLine($"Already exists: {filePath}");
+        return;
+    }
     if (!Uri.TryCreate(imageUrl, UriKind.Absolute, out Uri? uri)){
         Console.WriteLine($"Invalid Image URL: {imageUrl}");
         return;
     }
-    byte[] image = await client.GetByteArrayAsync(uri);
-    await File.WriteAllBytesAsync(filePath, image);
+    try{
+        HttpResponseMessage response = await client.GetAsync(uri);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentType?.MediaType?.StartsWith("image/") != true){
+            Console.WriteLine("Response is not an image.");
+            return;
+        }
+        byte[] image = await response.Content.ReadAsByteArrayAsync();
+        await File.WriteAllBytesAsync(filePath, image);
+        Console.WriteLine($"Downloaded: {filePath}");
+    }
+    catch (HttpRequestException ex){
+        Console.WriteLine($"Download failed: {ex.Message}");
+    }
+    catch (TaskCanceledException){
+        Console.WriteLine("Download timed out.");
+    }
 }
 
 async Task<string?> GetImageUrl(HttpClient client, ulong imageId)
@@ -34,23 +53,24 @@ async Task<List<ulong>> GetImageID(HttpClient client, string steamId, int isCust
     }
     return files;
 }
-long GetSteamId(string steamId)
-{
+long GetSteamId(string steamId){
+    long id;
     Match match = Regex.Match( steamId,@"(?:https?://)?steamcommunity\.com/(?:profiles|id)/([a-zA-Z0-9]+)/?");
     if (match.Success){
-        return long.TryParse(match.Groups[1].Value, out long id) ? id : 0;
+        return long.TryParse(match.Groups[1].Value, out id) ? id : 0;
     }
     if (Regex.IsMatch(steamId, @"^\d+$")){
-        return long.Parse(steamId);
+        if (long.TryParse(steamId, out id)) return id;
     }
+    if (Regex.IsMatch(steamId, @"^\d{17}$") && long.TryParse(steamId, out id))
+        return id;
     return 0;
 }
 int inputTries = 0;
 Console.WriteLine("Steam Screenshot Downloader");
 Console.WriteLine("---------------------------");
 input:
-if (inputTries > 3)
-{
+if (inputTries > 3){
     Console.WriteLine("Exiting Program");
     return;
 }
@@ -64,7 +84,7 @@ if (string.IsNullOrEmpty(id)){
     goto input;
 }
 long cleanSteamId = GetSteamId(id);
-if(cleanSteamId==0) {
+if(cleanSteamId==0){
     Console.WriteLine("Steam ID is invalid");
     goto input;
 }
